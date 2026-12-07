@@ -8,7 +8,7 @@
 //  inside the FPGA fabric.
 //
 //  Targets: DE10-Nano, MultiSystem 2, SuperStation One (5CSEBA6U23I7)
-//  Clock  : CLK_50M (no PLL)
+//  Clock  : 50 MHz (CLK_50M through a 1:1 PLL, required by the sys framework)
 //  Video  : 320x240 @ 15.625 kHz / 59.64 Hz, or 31.25 kHz with forced_scandoubler
 //
 //  This program is free software; you can redistribute it and/or modify it
@@ -75,7 +75,17 @@ wire         forced_scandoubler;
 wire   [1:0] buttons;
 wire [127:0] status;
 
-wire clk_sys = CLK_50M;
+// The MiSTer framework requires CLK_VIDEO to come from a PLL output
+// (sys_top clock-select blocks), so the 50 MHz input goes through a 1:1 PLL.
+wire clk_sys;
+wire pll_locked;
+pll pll
+(
+	.refclk(CLK_50M),
+	.rst(0),
+	.outclk_0(clk_sys),
+	.locked(pll_locked)
+);
 
 hps_io #(.CONF_STR(CONF_STR)) hps_io
 (
@@ -91,7 +101,7 @@ hps_io #(.CONF_STR(CONF_STR)) hps_io
 	.status_menumask(16'd0)
 );
 
-wire reset = RESET | status[0] | buttons[1];
+wire reset = RESET | status[0] | buttons[1] | ~pll_locked;
 
 ///////////////////////   CHIP ID   //////////////////////////////
 

@@ -7,7 +7,7 @@ tramite l'IP ufficiale Intel/Altera **ALTCHIP_ID** e lo mostra a schermo.
 |---|---|
 | FPGA | Cyclone V (5CSEBA6U23I7) |
 | Schede | DE10-Nano, MultiSystem 2, SuperStation One |
-| Clock | CLK_50M diretto (nessuna PLL) |
+| Clock | 50 MHz (CLK_50M tramite PLL 1:1, richiesta dal framework sys) |
 | Chip ID | 64 bit, 16 caratteri esadecimali |
 | Video | 320x240, 15,625 kHz / 59,64 Hz (31,25 kHz con `forced_scandoubler=1`), HDMI via scaler MiSTer |
 | Internet / `/dev/mem` / account | Nessuno: la lettura avviene interamente nella logica FPGA |
