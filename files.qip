@@ -1,0 +1,11 @@
+# altchip_id.v is the official Intel/Altera Unique Chip ID IP source.
+# It is NOT redistributed here (Intel license): tools/fetch_altchip_id.sh copies
+# it from your Quartus installation into rtl/ before compiling (CI does this).
+set_global_assignment -name VERILOG_FILE rtl/altchip_id.v
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/chipid_reader.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/font_rom.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/screen_rom.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/video_timing.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/text_display.sv
+set_global_assignment -name SDC_FILE ChipID.sdc
+set_global_assignment -name SYSTEMVERILOG_FILE ChipID.sv

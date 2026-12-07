@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Generate rtl/font_rom.sv and rtl/screen_rom.sv for ChipID Reader.
+
+Run from the project root:  python3 tools/gen_roms.py
+Optional: python3 tools/gen_roms.py --preview out.png  (needs Pillow)
+"""
+import sys, os
+
+COLS, ROWS = 40, 30
+
+# ---------------------------------------------------------------------------
+# 5x7 font, placed at columns 1..5 / rows 0..6 of an 8x8 cell.
+# ASCII 32..95 only (upper case).
+# ---------------------------------------------------------------------------
+G = {
+' ': ["     "]*7,
+'!': ["  #  ","  #  ","  #  ","  #  ","  #  ","     ","  #  "],
+'(': ["   # ","  #  "," #   "," #   "," #   ","  #  ","   # "],
+')': [" #   ","  #  ","   # ","   # ","   # ","  #  "," #   "],
+',': ["     ","     ","     ","     ","  ## ","   # ","  #  "],
+'-': ["     ","     ","     ","#####","     ","     ","     "],
+'.': ["     ","     ","     ","     ","     "," ##  "," ##  "],
+'/': ["     ","    #","   # ","  #  "," #   ","#    ","     "],
+':': ["     "," ##  "," ##  ","     "," ##  "," ##  ","     "],
+'=': ["     ","     ","#####","     ","#####","     ","     "],
+'?': [" ### ","#   #","    #","   # ","  #  ","     ","  #  "],
+'_': ["     ","     ","     ","     ","     ","     ","#####"],
+'0': [" ### ","#   #","#  ##","# # #","##  #","#   #"," ### "],
+'1': ["  #  "," ##  ","  #  ","  #  ","  #  ","  #  "," ### "],
+'2': [" ### ","#   #","    #","   # ","  #  "," #   ","#####"],
+'3': ["#####","   # ","  #  ","   # ","    #","#   #"," ### "],
+'4': ["   # ","  ## "," # # ","#  # ","#####","   # ","   # "],
+'5': ["#####","#    ","#### ","    #","    #","#   #"," ### "],
+'6': ["  ## "," #   ","#    ","#### ","#   #","#   #"," ### "],
+'7': ["#####","    #","   # ","  #  "," #   "," #   "," #   "],
+'8': [" ### ","#   #","#   #"," ### ","#   #","#   #"," ### "],
+'9': [" ### ","#   #","#   #"," ####","    #","   # "," ##  "],
+'A': [" ### ","#   #","#   #","#####","#   #","#   #","#   #"],
+'B': ["#### ","#   #","#   #","#### ","#   #","#   #","#### "],
+'C': [" ### ","#   #","#    ","#    ","#    ","#   #"," ### "],
+'D': ["###  ","#  # ","#   #","#   #","#   #","#  # ","###  "],
+'E': ["#####","#    ","#    ","#### ","#    ","#    ","#####"],
+'F': ["#####","#    ","#    ","#### ","#    ","#    ","#    "],
+'G': [" ### ","#   #","#    ","# ###","#   #","#   #"," ####"],
+'H': ["#   #","#   #","#   #","#####","#   #","#   #","#   #"],
+'I': [" ### ","  #  ","  #  ","  #  ","  #  ","  #  "," ### "],
+'J': ["  ###","   # ","   # ","   # ","   # ","#  # "," ##  "],
+'K': ["#   #","#  # ","# #  ","##   ","# #  ","#  # ","#   #"],
+'L': ["#    ","#    ","#    ","#    ","#    ","#    ","#####"],
+'M': ["#   #","## ##","# # #","# # #","#   #","#   #","#   #"],
+'N': ["#   #","#   #","##  #","# # #","#  ##","#   #","#   #"],
+'O': [" ### ","#   #","#   #","#   #","#   #","#   #"," ### "],
+'P': ["#### ","#   #","#   #","#### ","#    ","#    ","#    "],
+'Q': [" ### ","#   #","#   #","#   #","# # #","#  # "," ## #"],
+'R': ["#### ","#   #","#   #","#### ","# #  ","#  # ","#   #"],
+'S': [" ####","#    ","#    "," ### ","    #","    #","#### "],
+'T': ["#####","  #  ","  #  ","  #  ","  #  ","  #  ","  #  "],
+'U': ["#   #","#   #","#   #","#   #","#   #","#   #"," ### "],
+'V': ["#   #","#   #","#   #","#   #","#   #"," # # ","  #  "],
+'W': ["#   #","#   #","#   #","# # #","# # #","# # #"," # # "],
+'X': ["#   #","#   #"," # # ","  #  "," # # ","#   #","#   #"],
+'Y': ["#   #","#   #"," # # ","  #  ","  #  ","  #  ","  #  "],
+'Z': ["#####","    #","   # ","  #  "," #   ","#    ","#####"],
+}
+
+def glyph_rows(ch):
+    g = G.get(ch, G['?'])
+    rows = []
+    for r in range(8):
+        if r < 7:
+            bits = 0
+            for c, p in enumerate(g[r]):
+                if p == '#':
+                    bits |= 1 << (6 - c)   # cell column 1..5 -> bit 6..2 (bit7 = leftmost)
+            rows.append(bits)
+        else:
+            rows.append(0)
+    return rows
+
+# ---------------------------------------------------------------------------
+# Static screen layout (row, col, text). Dynamic fields are drawn in RTL
+# (rtl/text_display.sv) and must stay in sync with the constants there.
+# ---------------------------------------------------------------------------
+SCREEN = [
+    (1, 13, "CHIPID READER"),
+    (2,  3, "ALTCHIP_ID IP - CYCLONE V - 50 MHZ"),
+    (3,  1, "-" * 38),
+    (6,  2, "CHIP ID (64 BIT, HEX):"),
+    (15, 2, "DATA_VALID  :"),
+    (16, 2, "STATUS      :"),
+    (17, 2, "READ CYCLES :"),
+    (18, 2, "READ COUNT  :"),
+    (20, 1, "-" * 38),
+    (22, 2, "NO INTERNET  NO /DEV/MEM  NO ACCOUNT"),
+    (23, 3, "MS2 / SUPERSTATION ONE / DE10-NANO"),
+    (25, 10, "OSD: RE-READ CHIP ID"),
+    (27, 14, "BUILD"),
+]
+
+def screen_grid():
+    grid = [[' '] * COLS for _ in range(ROWS)]
+    for r, c, t in SCREEN:
+        assert c + len(t) <= COLS, (r, t)
+        for i, ch in enumerate(t):
+            grid[r][c + i] = ch
+    return grid
+
+HDR = "// AUTO-GENERATED by tools/gen_roms.py - do not edit by hand\n"
+
+def write_font(path):
+    out = [HDR, "module font_rom\n(\n\tinput      [5:0] ch,   // ASCII - 32\n"
+           "\tinput      [2:0] row,\n\toutput reg [7:0] bits  // bit 7 = leftmost pixel\n);\n\n"
+           "always @(*) begin\n\tcase ({ch,row})\n"]
+    for code in range(32, 96):
+        rows = glyph_rows(chr(code))
+        for r, b in enumerate(rows):
+            if b:
+                out.append(f"\t\t9'h{((code-32)<<3)|r:03X}: bits = 8'h{b:02X}; // '{chr(code)}' r{r}\n")
+    out.append("\t\tdefault: bits = 8'h00;\n\tendcase\nend\n\nendmodule\n")
+    open(path, "w").write("".join(out))
+
+def write_screen(path):
+    grid = screen_grid()
+    out = [HDR, "module screen_rom\n(\n\tinput      [4:0] row,\n\tinput      [5:0] col,\n"
+           "\toutput reg [7:0] ch    // ASCII\n);\n\nalways @(*) begin\n\tcase ({row,col})\n"]
+    for r in range(ROWS):
+        for c in range(COLS):
+            if grid[r][c] != ' ':
+                out.append(f"\t\t11'h{(r<<6)|c:03X}: ch = 8'h{ord(grid[r][c]):02X}; // r{r} c{c} '{grid[r][c]}'\n")
+    out.append("\t\tdefault: ch = 8'h20;\n\tendcase\nend\n\nendmodule\n")
+    open(path, "w").write("".join(out))
+
+# ---------------------------------------------------------------------------
+# Python model of rtl/text_display.sv, used only for a PNG preview.
+# ---------------------------------------------------------------------------
+def preview(path, chip_id=0x0123456789ABCDEF, state="ok", valid=1, cycles=0x45, count=1, build="261207"):
+    from PIL import Image
+    W, H = 320, 240
+    img = Image.new("RGB", (W, H))
+    px = img.load()
+    grid = screen_grid()
+    status = {"reading": "READING...", "ok": "READ OK", "error": "ERROR - NO DATA_VALID",
+              "blank": "WARNING - BLANK ID"}[state]
+    stc = {"reading": (255,255,0), "ok": (0,255,0), "error": (255,64,64), "blank": (255,160,0)}[state]
+    hexs = f"{chip_id:016X}" if state in ("ok", "blank") else "-" * 16
+    grid[12][11:30] = list("-".join(hexs[i:i+4] for i in range(0, 16, 4)))
+    grid[15][16] = str(valid)
+    for i, ch in enumerate(status): grid[16][16+i] = ch
+    for i, ch in enumerate(f"{min(cycles,0xFFFF):04X} H"): grid[17][16+i] = ch
+    for i, ch in enumerate(f"{count:02X} H"): grid[18][16+i] = ch
+    for i, ch in enumerate(build): grid[27][20+i] = ch
+    def color(r, c):
+        if r in (1,): return (0,255,255)
+        if r in (2,3,20): return (128,128,255)
+        if r == 12: return stc
+        if r in (15,16,17,18) and c >= 16: return stc if r in (15,16) else (255,255,0)
+        if r >= 22: return (160,160,160)
+        return (255,255,255)
+    for y in range(H):
+        for x in range(W):
+            if 72 <= y < 88 and 32 <= x < 288:
+                ch = hexs[(x-32)>>4]; gr = ((y-72)>>1)&7; gc = ((x-32)>>1)&7; col = stc
+            else:
+                r, c = y>>3, x>>3; ch = grid[r][c]; gr = y&7; gc = x&7; col = color(r, c)
+            if glyph_rows(ch)[gr] & (0x80 >> gc):
+                px[x, y] = col
+    img = img.resize((W*3, H*3), Image.NEAREST)
+    img.save(path)
+
+if __name__ == "__main__":
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    write_font(os.path.join(root, "rtl", "font_rom.sv"))
+    write_screen(os.path.join(root, "rtl", "screen_rom.sv"))
+    if "--preview" in sys.argv:
+        p = sys.argv[sys.argv.index("--preview")+1]
+        st = sys.argv[sys.argv.index("--state")+1] if "--state" in sys.argv else "ok"
+        preview(p, state=st, valid=1 if st in ("ok","blank") else 0)
+    print("ROMs generated")

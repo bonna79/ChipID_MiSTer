@@ -1,0 +1,16 @@
+db/
+incremental_db/
+output_files/
+greybox_tmp/
+simulation/
+dist/
+build_id.v
+c5_pin_model_dump.txt
+*.qws
+*.ddb
+*.cdf
+*.bak
+PLLJ_PLLSPE_INFO.txt
+# Intel IP source, fetched from Quartus at build time (not redistributable)
+rtl/altchip_id.v
+.DS_Store

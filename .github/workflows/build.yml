@@ -1,0 +1,59 @@
+name: Build ChipID core
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_SLIM:  theypsilon/quartus-lite-c5:17.0.2
+      IMAGE_HEAVY: theypsilon/quartus-lite-c5:17.0.2-heavy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
+
+      # altchip_id.v (official Intel IP) is taken from the Quartus install,
+      # it is not stored in the repo. Slim image first, heavy image as fallback.
+      - name: Fetch ALTCHIP_ID IP source
+        run: |
+          docker run --rm -v "$PWD":/project -w /project "$IMAGE_SLIM" sh tools/fetch_altchip_id.sh \
+          || docker run --rm -v "$PWD":/project -w /project "$IMAGE_HEAVY" sh tools/fetch_altchip_id.sh
+          head -n 40 rtl/altchip_id.v | grep -i "altchip_id\|Copyright" | head -n 5
+
+      - name: Compile
+        run: |
+          docker run --rm -v "$PWD":/project -w /project "$IMAGE_SLIM" \
+            quartus_sh --flow compile ChipID.qpf
+
+      - name: Timing summary
+        if: always()
+        run: |
+          grep -A6 "Slow 1100mV 85C Model Setup Summary" output_files/ChipID.sta.rpt || true
+          grep -i "critical warning" output_files/*.rpt | head -n 20 || true
+
+      - name: Prepare release file
+        run: |
+          mkdir -p dist
+          cp output_files/ChipID.rbf "dist/ChipID_$(date +%Y%m%d).rbf"
+          ls -l dist
+
+      - name: Upload RBF
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChipID_rbf
+          path: dist/*.rbf
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChipID_reports
+          path: |
+            output_files/*.rpt
+            output_files/*.summary
